@@ -318,6 +318,8 @@ curl http://127.0.0.1:8000/api/v1/emotion/u_...
 | `sample_multichannel_60s.json` | green / red / infrared 三通道 × 60 秒 |
 | `sample_single_64hz.json` | 单通道 64 Hz × 60 秒（验证重采样） |
 
+完整的对接文档见 [docs/emotion-api.md](docs/emotion-api.md)。
+
 ---
 
 ## 6. 配置
