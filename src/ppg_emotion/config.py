@@ -75,6 +75,10 @@ class Settings:
     max_workers: int = 1
     cors_origins: tuple[str, ...] = ()
 
+    # 服务监听
+    host: str = "127.0.0.1"
+    port: int = 8000
+
     # 输入限制
     max_upload_mb: float = 50.0
     max_duration_sec: float = 1800.0
@@ -142,6 +146,8 @@ class Settings:
             torch_threads=_env_int("PPG_TORCH_THREADS", 4),
             max_workers=max(1, _env_int("PPG_MAX_WORKERS", 1)),
             cors_origins=_env_str_list("PPG_CORS_ORIGINS", ()),
+            host=_env_str("PPG_HOST", "127.0.0.1"),
+            port=_env_int("PPG_PORT", 8000),
             max_upload_mb=_env_float("PPG_MAX_UPLOAD_MB", 50.0),
             max_duration_sec=_env_float("PPG_MAX_DURATION_SEC", 1800.0),
             default_fs=_env_float("PPG_DEFAULT_FS", 100.0),

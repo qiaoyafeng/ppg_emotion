@@ -1,0 +1,46 @@
+services:
+  ppg-emotion:
+    build: .
+    image: ppg-emotion:latest
+    container_name: ppg-emotion
+    ports:
+      # 端口读根目录 .env 的 PPG_PORT（compose 自动加载），宿主机映射与容器内一致
+      - "${PPG_PORT:-8000}:${PPG_PORT:-8000}"
+    volumes:
+      # 模型资产只读挂载（weights / hf / weights_dev / hf_dev 均在其中）
+      - ./models:/models:ro
+      # 源码挂载（开发模式）：覆盖镜像内的 /app/src，改代码后 docker compose restart 生效，无需重建镜像
+      - ./src:/app/src
+      # 任务表与上传文件持久化
+      - ppg-data:/data
+    environment:
+      PPG_WEIGHTS_DIR: /models/weights
+      PPG_HF_DIR: /models/hf/distilbert-base-uncased
+      PPG_DATA_DIR: /data
+      # GPU 机器改为 cuda，并取消下方 gpus 注释（需 nvidia-container-toolkit）
+      PPG_DEVICE: cpu
+      PPG_TORCH_THREADS: "4"
+      PPG_MAX_WORKERS: "1"
+      # 容器内必须绑定 0.0.0.0；端口与宿主机映射一致（读根目录 .env 的 PPG_PORT）
+      PPG_HOST: 0.0.0.0
+      PPG_PORT: "${PPG_PORT:-8000}"
+    # 开发热重载（配合上方 ./src 挂载）：取消注释后改代码自动重载，无需 restart
+    # command: ["python", "-m", "ppg_emotion", "--reload"]
+    # 开发权重联调模式（开箱即用，随机权重仅验证链路）：
+    #   environment:
+    #     PPG_ALLOW_DEV_WEIGHTS: "1"
+    #     PPG_WEIGHTS_DIR: /models/weights_dev
+    #     PPG_HF_DIR: /models/hf_dev/distilbert-base-uncased
+    # gpus: all
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${PPG_PORT:-8000}/api/v1/health', timeout=3).status==200 else 1)\""
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  ppg-data:

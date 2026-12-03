@@ -72,8 +72,10 @@ uv run python scripts/fetch_hf_assets.py
 ### 1.4 启动
 
 ```bash
-uv run python -m ppg_emotion --host 127.0.0.1 --port 8000
+uv run python -m ppg_emotion
 ```
+
+默认监听 `127.0.0.1:8000`，由根目录 `.env` 的 `PPG_HOST` / `PPG_PORT` 决定（模板见 `.env.example`）；命令行 `--host` / `--port` 显式传参优先级更高。
 
 - 页面：<http://127.0.0.1:8000/>
 - API 文档：<http://127.0.0.1:8000/docs>
@@ -394,7 +396,39 @@ scripts/             make_dev_weights / fetch_hf_assets / verify_weights
 tests/               pytest
 ```
 
-## 10. 参考
+## 10. Docker Compose 部署
+
+前置条件：Docker 与 Docker Compose v2；GPU 推理需 NVIDIA 驱动与 nvidia-container-toolkit。
+
+```bash
+docker compose up -d --build
+```
+
+启动后服务监听 `http://127.0.0.1:8000`，健康检查：
+
+```bash
+docker compose ps          # STATUS 应为 healthy
+curl http://127.0.0.1:8000/api/v1/health
+```
+
+配置说明（本地 `python -m ppg_emotion` 与 Compose 共用根目录 `.env`，模板见 `.env.example`）：
+
+| 项目 | 说明 |
+|---|---|
+| 模型挂载 | 宿主机 `models/` 只读挂载到容器 `/models`；默认使用正式权重（`weights/` + `hf/`），需自行准备 gated 权重 |
+| 数据卷 | named volume `ppg-data` 挂到 `/data`，任务表与上传文件在容器重建后保留 |
+| 端口 | 由 `.env` 的 `PPG_PORT` 决定（默认 8000），宿主机映射与容器内端口一致；临时覆盖可 `PPG_PORT=8080 docker compose up -d` |
+| 开发权重联调 | 取消 compose 中 dev 环境变量注释（`PPG_ALLOW_DEV_WEIGHTS=1` + `weights_dev`/`hf_dev` 路径），开箱即用验证链路 |
+| GPU | `PPG_DEVICE=cuda` 并取消 `gpus: all` 注释 |
+
+停止与清理：
+
+```bash
+docker compose down            # 停止并移除容器（保留数据卷）
+docker compose down -v         # 连同任务数据一并删除
+```
+
+## 11. 参考
 
 本项目为独立搭建的新服务，以下列出实现过程中参考的工作（模型结构、特征方案与提示词）：
 

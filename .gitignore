@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .uv/
 *.egg-info/
+.qoder/
 data/uploads/
 data/jobs/
 models/weights/*.pt
