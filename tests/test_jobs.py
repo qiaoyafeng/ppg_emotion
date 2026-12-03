@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -12,6 +13,12 @@ from ppg_emotion.jobs import JobRunner, JobStore
 
 def _store(tmp_path) -> JobStore:
     return JobStore(Path(tmp_path) / "jobs")
+
+
+def test_new_id_contains_type_and_timestamp(tmp_path):
+    store = _store(tmp_path)
+    task_id = store.new_id()
+    assert re.fullmatch(r"ppge_\d{8}T\d{6}_[0-9a-f]{32}", task_id)
 
 
 def test_store_roundtrip(tmp_path):

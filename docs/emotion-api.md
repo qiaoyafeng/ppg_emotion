@@ -158,16 +158,16 @@ curl -X POST http://127.0.0.1:8000/api/v1/emotion/async \
 
 ```json
 {
-  "task_id": "u_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db",
+  "task_id": "ppge_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db",
   "status": "queued",
   "created_at": "2026-12-03T06:24:28+00:00",
-  "poll_url": "/api/v1/emotion/u_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db"
+  "poll_url": "/api/v1/emotion/ppge_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db"
 }
 ```
 
 | 字段 | 说明 |
 |---|---|
-| `task_id` | 任务唯一标识（`u_` + UTC 时间 + 32 位十六进制随机后缀），同时用于轮询路径 |
+| `task_id` | 任务唯一标识（`ppge_` 任务类型前缀 + UTC 时间戳 + 32 位十六进制随机后缀），同时用于轮询路径 |
 | `status` | 创建时固定为 `queued` |
 | `created_at` | 任务创建时间（ISO 8601 UTC） |
 | `poll_url` | 轮询地址 |
@@ -181,7 +181,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/emotion/async \
 ### 4.1 请求
 
 ```bash
-curl http://127.0.0.1:8000/api/v1/emotion/u_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db
+curl http://127.0.0.1:8000/api/v1/emotion/ppge_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db
 ```
 
 ### 4.2 响应
@@ -190,7 +190,7 @@ curl http://127.0.0.1:8000/api/v1/emotion/u_20261203T062428_2d9dad58fff0454e912e
 
 ```json
 {
-  "task_id": "u_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db",
+  "task_id": "ppge_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db",
   "status": "running",
   "created_at": "2026-12-03T06:24:28+00:00",
   "started_at": "2026-12-03T06:24:28+00:00",
@@ -205,7 +205,7 @@ curl http://127.0.0.1:8000/api/v1/emotion/u_20261203T062428_2d9dad58fff0454e912e
 
 ```json
 {
-  "task_id": "u_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db",
+  "task_id": "ppge_20261203T062428_2d9dad58fff0454e912e40d8fe1b60db",
   "status": "succeeded",
   "created_at": "2026-12-03T06:24:28+00:00",
   "started_at": "2026-12-03T06:24:28+00:00",
@@ -223,7 +223,7 @@ curl http://127.0.0.1:8000/api/v1/emotion/u_20261203T062428_2d9dad58fff0454e912e
 
 ```json
 {
-  "task_id": "u_...",
+  "task_id": "ppge_...",
   "status": "failed",
   "created_at": "...",
   "started_at": "...",
@@ -237,7 +237,7 @@ curl http://127.0.0.1:8000/api/v1/emotion/u_20261203T062428_2d9dad58fff0454e912e
 任务不存在（HTTP 404）：
 
 ```json
-{"status": "failed", "error": {"code": "INVALID_FILE", "message": "任务不存在: u_...", "hint": ""}}
+{"status": "failed", "error": {"code": "INVALID_FILE", "message": "任务不存在: ppge_...", "hint": ""}}
 ```
 
 ### 4.3 任务记录字段
@@ -291,10 +291,10 @@ curl -X POST http://127.0.0.1:8000/api/v1/emotion \
 curl -X POST http://127.0.0.1:8000/api/v1/emotion/async \
      -H "Content-Type: application/json" \
      -d @data/samples/sample_multichannel_60s.json
-# -> {"task_id":"u_...","status":"queued","poll_url":"/api/v1/emotion/u_..."}
+# -> {"task_id":"ppge_...","status":"queued","poll_url":"/api/v1/emotion/ppge_..."}
 
 # 2) 轮询任务状态，直到 status 为 succeeded / failed / canceled
-curl http://127.0.0.1:8000/api/v1/emotion/u_...
+curl http://127.0.0.1:8000/api/v1/emotion/ppge_...
 ```
 
 轮询建议间隔 1~2 秒；短数据（1 分钟）通常在数十秒内完成。

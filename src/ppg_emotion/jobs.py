@@ -46,7 +46,7 @@ class JobStore:
     # ------------------------------------------------------------------ #
     def new_id(self) -> str:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-        return f"u_{stamp}_{uuid.uuid4().hex}"
+        return f"ppge_{stamp}_{uuid.uuid4().hex}"
 
     def _path(self, task_id: str) -> Path:
         return self.root / f"{task_id}.json"

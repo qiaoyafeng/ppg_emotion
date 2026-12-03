@@ -231,16 +231,16 @@ uv run python -m ppg_emotion --port 8000
 
 ```bash
 curl -F "file=@ppg.csv" -F "fs=auto" http://127.0.0.1:8000/api/v1/ppg
-# {"task_id":"u_...","status":"queued","poll_url":"/api/v1/tasks/u_..."}
+# {"task_id":"ppge_...","status":"queued","poll_url":"/api/v1/tasks/ppge_..."}
 
-curl http://127.0.0.1:8000/api/v1/tasks/u_...
+curl http://127.0.0.1:8000/api/v1/tasks/ppge_...
 ```
 
 任务完成后的结构（节选，只包含最终结论，不含模型与过程细节）：
 
 ```json
 {
-  "task_id": "u_20261202T101500_ab12cd34ef56ab78",
+  "task_id": "ppge_20261202T101500_ab12cd34ef56ab784d9dad58fff0454e",
   "status": "succeeded",
   "result": {
     "emotion": {"primary_zh": "开心 / 兴奋 / 热情 / 愉悦", "primary_en": "joy, enthusiasm, ..."},
@@ -293,9 +293,9 @@ curl -X POST http://127.0.0.1:8000/api/v1/emotion \
 curl -X POST http://127.0.0.1:8000/api/v1/emotion/async \
      -H "Content-Type: application/json" \
      -d @data/samples/sample_multichannel_60s.json
-# {"task_id":"u_...","status":"queued","poll_url":"/api/v1/emotion/u_..."}
+# {"task_id":"ppge_...","status":"queued","poll_url":"/api/v1/emotion/ppge_..."}
 
-curl http://127.0.0.1:8000/api/v1/emotion/u_...
+curl http://127.0.0.1:8000/api/v1/emotion/ppge_...
 ```
 
 异步任务完成后，`GET /api/v1/emotion/{task_id}` 返回任务记录（`status` + `result`），`result` 结构与同步接口一致（仅 `quadrant` + `emotion`）；未完成时返回当前状态（`queued` / `running`），不存在返回 404。
