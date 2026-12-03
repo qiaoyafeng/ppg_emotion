@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PPG 情绪推理</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">PPG</span>
+      <div>
+        <h1>PPG 情绪推理</h1>
+        <p class="subtitle">四象限 + Valence + Arousal 情绪识别</p>
+      </div>
+    </div>
+    <div class="status">
+      <span id="service-badge" class="badge badge-wait">服务检查中…</span>
+      <a class="link" href="/docs" target="_blank" rel="noreferrer">API 文档</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="card upload-card">
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <input id="file-input" type="file" accept=".csv,.txt,.dat,.tsv,.npy,.npz,.json" hidden />
+        <div class="drop-icon">⌁</div>
+        <p class="drop-title">拖拽 PPG 文件到这里，或 <span class="accent">点击选择</span></p>
+        <p class="hint">支持 CSV / TXT / NPY / NPZ / JSON，单通道；建议带时间戳列以便自动识别采样率</p>
+        <p id="file-name" class="file-name"></p>
+      </div>
+
+      <details class="params">
+        <summary>高级参数（采样率 / 分段 / 缩放）</summary>
+        <div class="param-grid">
+          <label>
+            <span>采样率 fs</span>
+            <input id="fs" type="text" placeholder="auto" value="auto" />
+            <small>数字（Hz）或 auto；auto 会依据时间戳/元数据/生理合理性推断</small>
+          </label>
+          <label>
+            <span>目标采样率</span>
+            <input id="target-fs" type="number" value="100" min="25" max="2000" step="1" />
+            <small>统一重采样到该频率后再提特征（默认 100）</small>
+          </label>
+          <label class="inline">
+            <input id="resample" type="checkbox" checked />
+            <span>启用重采样</span>
+          </label>
+          <label>
+            <span>窗口长度（秒）</span>
+            <input id="window-sec" type="number" value="60" min="10" max="600" step="1" />
+          </label>
+          <label>
+            <span>步长（秒）</span>
+            <input id="hop-sec" type="number" value="30" min="5" max="600" step="1" />
+          </label>
+          <label>
+            <span>特征缩放</span>
+            <select id="scaler">
+              <option value="minmax">minmax（本次记录窗口拟合）</option>
+              <option value="none">none（不缩放）</option>
+              <option value="fixed">fixed（使用预置统计量）</option>
+            </select>
+          </label>
+          <label>
+            <span>列名/列号（可选）</span>
+            <input id="channel" type="text" placeholder="如 ppg 或 1" />
+          </label>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button id="submit" class="btn primary" disabled>开始推理</button>
+        <button id="demo" class="btn ghost">用合成数据演示</button>
+        <button id="reset" class="btn ghost">重置</button>
+      </div>
+    </section>
+
+    <section id="task-panel" class="card hidden">
+      <div class="task-head">
+        <div>
+          <span class="muted">任务 ID</span>
+          <code id="task-id">—</code>
+        </div>
+        <span id="task-status" class="badge badge-wait">排队中</span>
+      </div>
+      <div class="progress"><div id="progress-bar" class="progress-bar"></div></div>
+      <p id="progress-text" class="muted small">—</p>
+    </section>
+
+    <section id="error-panel" class="card error hidden">
+      <h2>推理失败</h2>
+      <p id="error-message"></p>
+      <p id="error-hint" class="muted small"></p>
+      <code id="error-code"></code>
+    </section>
+
+    <section id="result-panel" class="hidden">
+      <div class="result-grid">
+        <article class="card hero">
+          <p class="muted small">主要分类结果</p>
+          <h2 id="emotion-zh">—</h2>
+          <p id="emotion-en" class="muted"></p>
+          <div class="badges">
+            <span id="quadrant-badge" class="badge badge-primary">—</span>
+            <span id="agreement-badge" class="badge badge-ok hidden">交叉校验一致</span>
+            <span id="disagreement-badge" class="badge badge-warn hidden">交叉校验不一致</span>
+          </div>
+          <p id="emotion-desc" class="muted small"></p>
+          <p id="confidence" class="muted small"></p>
+          <div id="keywords" class="keywords"></div>
+        </article>
+
+        <article class="card quadrant-card">
+          <p class="muted small">Russell 四象限</p>
+          <div class="quadrant-wrap">
+            <span class="axis axis-top">高唤醒</span>
+            <span class="axis axis-bottom">低唤醒</span>
+            <span class="axis axis-left">负效价</span>
+            <span class="axis axis-right">正效价</span>
+            <div class="quadrant">
+              <div class="qcell" data-code="HANV"><b>HANV</b><span>紧张 / 焦虑</span></div>
+              <div class="qcell" data-code="HAPV"><b>HAPV</b><span>开心 / 兴奋</span></div>
+              <div class="qcell" data-code="LANV"><b>LANV</b><span>悲伤 / 疲惫</span></div>
+              <div class="qcell" data-code="LAPV"><b>LAPV</b><span>平静 / 放松</span></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card metric">
+          <p class="muted small">Valence（效价）</p>
+          <h3 id="valence-label">—</h3>
+          <div class="bar"><span id="valence-bar"></span></div>
+          <p class="muted small">正效价概率 <b id="valence-prob">—</b></p>
+        </article>
+
+        <article class="card metric">
+          <p class="muted small">Arousal（唤醒）</p>
+          <h3 id="arousal-label">—</h3>
+          <div class="bar"><span id="arousal-bar"></span></div>
+          <p class="muted small">高唤醒概率 <b id="arousal-prob">—</b></p>
+        </article>
+      </div>
+
+      <p class="disclaimer">
+        结果仅供研究与演示，不构成医疗或心理诊断。具体情绪由四象限语义映射得到。
+      </p>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

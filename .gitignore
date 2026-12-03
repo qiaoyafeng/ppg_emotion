@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.uv/
+*.egg-info/
+data/uploads/
+data/jobs/
+models/weights/*.pt
+models/weights_dev/
+models/hf/
+models/hf_dev/
+outputs/
+*.log
+.env

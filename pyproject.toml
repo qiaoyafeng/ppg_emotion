@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ppg-emotion"
+version = "0.1.0"
+description = "Zero-shot emotion inference from single-channel PPG signals"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "numpy==1.26.4",
+    "scipy==1.14.0",
+    "pandas==2.2.2",
+    "scikit-learn==1.5.2",
+    "neurokit2==0.2.10",
+    "torch==2.3.0",
+    "transformers==4.49.0",
+    "tokenizers>=0.21,<0.22",
+    "huggingface-hub>=0.26,<1.0",
+    "fastapi>=0.115,<0.116",
+    "uvicorn[standard]>=0.32,<0.33",
+    "python-multipart>=0.0.9",
+    "pydantic>=2.9,<3",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0,<9.0", "httpx>=0.27,<1.0"]
+
+[project.scripts]
+ppg-emotion = "ppg_emotion.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ppg_emotion = ["web/*", "web/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
