@@ -56,3 +56,18 @@ class ErrorBody(BaseModel):
 class ErrorResponse(BaseModel):
     status: str = "failed"
     error: ErrorBody
+
+
+class EmotionAnalyzeRequest(BaseModel):
+    """JSON 直传 PPG 数据的情绪分析请求体。
+
+    ``ppg``（单通道数组）与 ``ppgData``（多通道对象）二选一；
+    采样率完全由 ``sampleRate`` 决定，``duration`` 用于交叉校验采样点数。
+    """
+
+    ppg: list[float] | None = None
+    ppgData: dict[str, list[float]] | None = None
+    sampleRate: int
+    timestamp: int | str | None = None
+    duration: int = 60
+    channel: str | None = None

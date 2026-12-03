@@ -19,11 +19,12 @@ def client(settings):
         yield test_client
 
 
-def _poll(client: TestClient, task_id: str, timeout: float = 180.0) -> dict:
+def _poll(client: TestClient, task_id: str, timeout: float = 180.0, poll_path: str | None = None) -> dict:
+    path = poll_path or f"/api/v1/tasks/{task_id}"
     deadline = time.time() + timeout
     record: dict = {}
     while time.time() < deadline:
-        response = client.get(f"/api/v1/tasks/{task_id}")
+        response = client.get(path)
         assert response.status_code == 200, response.text
         record = response.json()
         if record["status"] in {"succeeded", "failed", "canceled"}:
@@ -171,3 +172,166 @@ def test_delete_finished_task(client, settings):
     assert response.status_code == 200
     assert response.json()["status"] == "deleted"
     assert client.get(f"/api/v1/tasks/{task_id}").status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# JSON 直传情绪分析接口（POST /api/v1/emotion 与 /api/v1/emotion/async）
+# --------------------------------------------------------------------------- #
+def _emotion_payload(signal, **overrides) -> dict:
+    payload = {
+        "ppg": [float(v) for v in signal],
+        "sampleRate": 100,
+        "timestamp": 1733200000000,
+        "duration": 120,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_emotion_sync_single_channel(client):
+    signal = synthetic_ppg(fs=100, duration_sec=120)
+    response = client.post("/api/v1/emotion", json=_emotion_payload(signal))
+    assert response.status_code == 200, response.text
+    result = response.json()
+    # 只返回四分类结果与对应情绪（顶层仅两个键）
+    assert set(result) == {"quadrant", "emotion"}
+    assert result["quadrant"]["code"] in {"HANV", "HAPV", "LANV", "LAPV"}
+    assert result["emotion"]["primary_zh"]
+    for forbidden in ("confidence", "agreement", "model", "windows"):
+        assert forbidden not in json.dumps(result)
+
+
+def test_emotion_sync_default_duration(client):
+    signal = synthetic_ppg(fs=100, duration_sec=60)
+    response = client.post(
+        "/api/v1/emotion",
+        json={"ppg": [float(v) for v in signal], "sampleRate": 100},
+    )
+    assert response.status_code == 200, response.text
+    assert set(response.json()) == {"quadrant", "emotion"}
+
+
+def test_emotion_sync_multichannel(client):
+    green = synthetic_ppg(fs=100, duration_sec=120)
+    red = 0.8 * green + 0.1
+    infrared = 1.2 * green - 0.05
+    base = {
+        "ppgData": {
+            "green": [float(v) for v in green],
+            "red": [float(v) for v in red],
+            "infrared": [float(v) for v in infrared],
+        },
+        "sampleRate": 100,
+        "timestamp": "2026-12-03T10:00:00Z",
+        "duration": 120,
+    }
+    # 默认取 green
+    response = client.post("/api/v1/emotion", json=base)
+    assert response.status_code == 200, response.text
+    by_default = response.json()
+    # 显式取 green 结果一致
+    explicit = client.post("/api/v1/emotion", json={**base, "channel": "green"})
+    assert explicit.status_code == 200
+    assert explicit.json()["quadrant"]["code"] == by_default["quadrant"]["code"]
+    # 指定 infrared
+    infrared_resp = client.post("/api/v1/emotion", json={**base, "channel": "infrared"})
+    assert infrared_resp.status_code == 200, infrared_resp.text
+    assert infrared_resp.json()["quadrant"]["code"] in {"HANV", "HAPV", "LANV", "LAPV"}
+
+
+def test_emotion_duration_mismatch(client):
+    signal = synthetic_ppg(fs=100, duration_sec=60)
+    # 60 秒数据声称 120 秒 → 点数明显少于 sampleRate×duration
+    response = client.post(
+        "/api/v1/emotion", json=_emotion_payload(signal, duration=120)
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "TOO_SHORT"
+    # 120 秒数据声称 60 秒 → 点数明显多于 sampleRate×duration
+    long_signal = synthetic_ppg(fs=100, duration_sec=120)
+    response = client.post(
+        "/api/v1/emotion", json=_emotion_payload(long_signal, duration=60)
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "TOO_LONG"
+
+
+def test_emotion_validation_errors(client):
+    # ppg 与 ppgData 都缺失
+    response = client.post("/api/v1/emotion", json={"sampleRate": 100})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "BAD_CHANNEL"
+    # sampleRate 缺失 → 请求体校验失败
+    response = client.post("/api/v1/emotion", json={"ppg": [0.5, 0.6, 0.7]})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "BAD_REQUEST"
+    # sampleRate 非整数
+    response = client.post(
+        "/api/v1/emotion", json={"ppg": [0.5, 0.6], "sampleRate": 100.5}
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "BAD_REQUEST"
+    # duration 非整数
+    response = client.post(
+        "/api/v1/emotion", json={"ppg": [0.5, 0.6], "sampleRate": 100, "duration": "abc"}
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "BAD_REQUEST"
+    # 空数组
+    response = client.post("/api/v1/emotion", json={"ppg": [], "sampleRate": 100})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "INVALID_FILE"
+    # channel 不存在
+    signal = synthetic_ppg(fs=100, duration_sec=60)
+    response = client.post(
+        "/api/v1/emotion",
+        json={
+            "ppgData": {"green": [float(v) for v in signal]},
+            "sampleRate": 100,
+            "channel": "infrared",
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "BAD_CHANNEL"
+
+
+def test_emotion_too_many_samples(settings):
+    from dataclasses import replace
+
+    tiny = replace(settings, max_upload_mb=0.0001)  # 上限约 13 点
+    app = create_app(tiny)
+    with TestClient(app) as client:
+        signal = synthetic_ppg(fs=100, duration_sec=2)
+        response = client.post(
+            "/api/v1/emotion",
+            json={"ppg": [float(v) for v in signal], "sampleRate": 100, "duration": 2},
+        )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "TOO_LARGE"
+
+
+def test_emotion_async_flow(client):
+    signal = synthetic_ppg(fs=100, duration_sec=120)
+    created = client.post("/api/v1/emotion/async", json=_emotion_payload(signal))
+    assert created.status_code == 202, created.text
+    body = created.json()
+    assert body["status"] == "queued"
+    task_id = body["task_id"]
+    assert body["poll_url"] == f"/api/v1/emotion/{task_id}"
+
+    # 用对应的获取接口轮询任务状态与结果
+    record = _poll(client, task_id, poll_path=f"/api/v1/emotion/{task_id}")
+    assert record["status"] == "succeeded", record.get("error")
+    # 任务记录不暴露上传参数与内部路径
+    assert "request" not in record
+    assert "files" not in record
+    result = record["result"]
+    assert set(result) == {"quadrant", "emotion"}
+    assert result["quadrant"]["code"] in {"HANV", "HAPV", "LANV", "LAPV"}
+    assert result["emotion"]["primary_zh"]
+
+
+def test_emotion_get_task_not_found(client):
+    response = client.get("/api/v1/emotion/does-not-exist")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "INVALID_FILE"

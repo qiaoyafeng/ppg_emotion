@@ -203,6 +203,9 @@ uv run python -m ppg_emotion --port 8000
 |---|---|---|
 | POST | `/api/v1/ppg` | multipart 上传，**立即**返回 `task_id`（202） |
 | POST | `/api/v1/demo` | 用内置合成 100 Hz 信号创建任务 |
+| POST | `/api/v1/emotion` | JSON 直传 PPG 数据，**同步**返回四分类结果与情绪 |
+| POST | `/api/v1/emotion/async` | JSON 直传 PPG 数据，**异步**（202 + 轮询） |
+| GET | `/api/v1/emotion/{id}` | 获取 JSON 直传异步任务的状态与结果 |
 | GET | `/api/v1/tasks/{id}` | 任务状态 + 进度 + 结果 |
 | GET | `/api/v1/tasks/{id}/result` | 仅结果（未完成 409，不存在 404） |
 | GET | `/api/v1/tasks?limit=20` | 最近任务 |
@@ -256,7 +259,64 @@ curl http://127.0.0.1:8000/api/v1/tasks/u_...
 
 `INVALID_FILE, UNSUPPORTED_FORMAT, TOO_SHORT, TOO_LONG, TOO_LARGE, BAD_FS, BAD_CHANNEL,
 BAD_SCALER, NO_VALID_WINDOWS, FEATURE_EXTRACTION_FAILED, WEIGHTS_NOT_FOUND, WEIGHTS_INVALID,
-INTERNAL_ERROR, CANCELED`
+INTERNAL_ERROR, CANCELED, BAD_REQUEST`
+
+### 5.4 JSON 直传接口（`/api/v1/emotion` 与 `/api/v1/emotion/async`）
+
+不用文件上传，直接在请求体里提交 PPG 数值数组。同步接口返回最终结果，异步接口返回 `task_id` 后轮询。
+
+请求体字段：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ppg` | number[] | 二选一 | 单通道 PPG 数组 |
+| `ppgData` | object | 二选一 | 多通道对象，键为 `green` / `red` / `infrared` |
+| `sampleRate` | int | 是 | PPG 采样率（Hz），完全决定采样率，不做自动识别 |
+| `timestamp` | int / string | 否 | 单个起始时间戳（Unix 毫秒或 ISO 8601），仅作记录 |
+| `duration` | int | 否 | 信号时长（秒），**默认 60**；用于交叉校验采样点数（容差 5%） |
+| `channel` | string | 否 | 多通道时选一条：`green` / `red` / `infrared`；默认 `green`，无 green 时按 green → red → infrared 取第一条存在的 |
+
+- 窗口与重采样/缩放参数不通过该接口暴露，服务端使用默认配置（重采样到 100 Hz、minmax 缩放）。
+- 采样点数上限由 `PPG_MAX_UPLOAD_MB` 决定（每点按 8 字节估算）。
+
+单通道请求示例：
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/emotion \
+     -H "Content-Type: application/json" \
+     -d '{"ppg": [0.6, 0.61, 0.59], "sampleRate": 100, "timestamp": 1733200000000, "duration": 60}'
+```
+
+多通道请求示例（默认取 green）：
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/emotion/async \
+     -H "Content-Type: application/json" \
+     -d @data/samples/sample_multichannel_60s.json
+# {"task_id":"u_...","status":"queued","poll_url":"/api/v1/emotion/u_..."}
+
+curl http://127.0.0.1:8000/api/v1/emotion/u_...
+```
+
+异步任务完成后，`GET /api/v1/emotion/{task_id}` 返回任务记录（`status` + `result`），`result` 结构与同步接口一致（仅 `quadrant` + `emotion`）；未完成时返回当前状态（`queued` / `running`），不存在返回 404。
+
+同步接口响应（只包含最终结论）：
+
+```json
+{
+  "quadrant": {"index": 1, "code": "HAPV", "name_en": "...", "label_zh": "正效价 · 高唤醒", "valence": "positive", "arousal": "high"},
+  "emotion": {"primary_zh": "开心 / 兴奋 / 热情 / 愉悦", "primary_en": "joy, ...", "keywords_zh": [...], "description_zh": "..."}
+}
+```
+
+可直接 POST 的样例数据在 `data/samples/`（`uv run python scripts/make_api_samples.py` 重新生成）：
+
+| 文件 | 说明 |
+|---|---|
+| `sample_single_60s.json` | 单通道 100 Hz × 60 秒 |
+| `sample_single_120s.json` | 单通道 100 Hz × 120 秒（ISO 时间戳） |
+| `sample_multichannel_60s.json` | green / red / infrared 三通道 × 60 秒 |
+| `sample_single_64hz.json` | 单通道 64 Hz × 60 秒（验证重采样） |
 
 ---
 

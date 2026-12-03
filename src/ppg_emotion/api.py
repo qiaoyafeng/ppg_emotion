@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -9,7 +10,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,13 +21,17 @@ from .config import Settings
 from .constants import APP_NAME, APP_VERSION
 from .errors import AppError, ErrorCode, InputError, TooLargeError
 from .inference import AnalyzeParams, EmotionAnalyzer
-from .io import SUPPORTED_EXTENSIONS, load_signal
+from .io import SUPPORTED_EXTENSIONS, LoadedSignal, load_signal
 from .jobs import JobRunner, JobStore, utc_now
 from .models.registry import ModelRegistry
+from .schemas import EmotionAnalyzeRequest
 from .synth import synthetic_ppg, write_csv
 
 WEB_DIR = Path(__file__).parent / "web"
 SCALERS = {"none", "minmax", "fixed"}
+
+#: JSON 直传多通道对象支持的通道键与自动选择优先级。
+PPG_CHANNEL_KEYS = ("green", "red", "infrared")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -73,6 +80,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(
             status_code=exc.http_status,
             content={"status": "failed", "error": exc.to_dict()},
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "status": "failed",
+                "error": {
+                    "code": "BAD_REQUEST",
+                    "message": "请求体不合法。",
+                    "hint": _validation_hint(exc),
+                },
+            },
         )
 
     @app.exception_handler(Exception)
@@ -195,6 +216,67 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
         )
 
+    # ------------------------------------------------------------------ #
+    # JSON 直传 PPG 数据的情绪分析（同步 + 异步）
+    # ------------------------------------------------------------------ #
+    @app.post("/api/v1/emotion")
+    def analyze_emotion(req: EmotionAnalyzeRequest) -> Any:
+        """同步情绪分析：请求体直传 PPG 数组，返回四分类结果与对应情绪。"""
+        loaded, params = _build_loaded_from_request(req, settings)
+        result = analyzer.analyze(loaded, params)
+        return {"quadrant": result["quadrant"], "emotion": result["emotion"]}
+
+    @app.post("/api/v1/emotion/async", status_code=202)
+    def create_emotion_task(req: EmotionAnalyzeRequest) -> JSONResponse:
+        """异步情绪分析：202 返回 task_id，轮询 /api/v1/emotion/{id} 取结果。"""
+        loaded, params = _build_loaded_from_request(req, settings)
+        task_id = store.new_id()
+        dest_dir = settings.uploads_dir / task_id
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / "signal.json"
+        dest.write_text(
+            json.dumps(
+                {"ppg": [float(v) for v in loaded.samples], "fs": float(req.sampleRate)},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        store.create(
+            task_id,
+            request={
+                "source": "json",
+                "sampleRate": req.sampleRate,
+                "timestamp": req.timestamp,
+                "duration": req.duration,
+                "channel": loaded.channel,
+            },
+            files={"input": str(dest), "filename": "signal.json"},
+        )
+        runner.submit(task_id, _job_for_emotion(dest, params, analyzer))
+        return JSONResponse(
+            status_code=202,
+            content={
+                "task_id": task_id,
+                "status": "queued",
+                "created_at": utc_now(),
+                "poll_url": f"/api/v1/emotion/{task_id}",
+            },
+        )
+
+    @app.get("/api/v1/emotion/{task_id}")
+    async def get_emotion_task(task_id: str) -> Any:
+        """获取 JSON 直传异步任务的状态与结果（未完成时返回当前状态，可轮询）。"""
+        record = store.get(task_id)
+        if record is None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "status": "failed",
+                    "error": {"code": ErrorCode.INVALID_FILE, "message": f"任务不存在: {task_id}", "hint": ""},
+                },
+            )
+        return _public_record(record)
+
     @app.get("/api/v1/tasks/{task_id}")
     async def get_task(task_id: str) -> Any:
         record = store.get(task_id)
@@ -315,6 +397,129 @@ def _job_for(path: Path, params: AnalyzeParams, analyzer: EmotionAnalyzer):
         return analyzer.analyze(loaded, params, progress=progress, cancel_event=cancel_event)
 
     return job
+
+
+def _job_for_emotion(path: Path, params: AnalyzeParams, analyzer: EmotionAnalyzer):
+    """与 ``_job_for`` 相同，但只返回四分类结果与对应情绪。"""
+
+    def job(cancel_event: threading.Event, progress) -> dict[str, Any]:
+        loaded = load_signal(path, channel=None)
+        result = analyzer.analyze(loaded, params, progress=progress, cancel_event=cancel_event)
+        return {"quadrant": result["quadrant"], "emotion": result["emotion"]}
+
+    return job
+
+
+def _build_loaded_from_request(
+    req: EmotionAnalyzeRequest, settings: Settings
+) -> tuple[LoadedSignal, AnalyzeParams]:
+    """把 JSON 请求体解析为信号 + 参数；采样率完全由 ``sampleRate`` 决定。"""
+    raw, channel = _select_ppg_array(req)
+    try:
+        values = np.asarray(raw, dtype=np.float64).reshape(-1)
+    except (TypeError, ValueError) as exc:
+        raise InputError(
+            ErrorCode.INVALID_FILE, "ppg 数据包含非数值元素。", "请提交纯数值数组。"
+        ) from exc
+
+    n_raw = int(values.size)
+    if n_raw < 2:
+        raise InputError(ErrorCode.INVALID_FILE, "ppg 采样点不足。", "至少需要 2 个采样点。")
+
+    max_samples = int(settings.max_upload_mb * 1024 * 1024 // 8)
+    if n_raw > max_samples:
+        raise TooLargeError(
+            f"采样点数（{n_raw}）超过上限（约 {max_samples}）。",
+            "请裁剪信号或调大 PPG_MAX_UPLOAD_MB。",
+        )
+
+    expected = float(req.sampleRate) * float(req.duration)
+    if expected > 0 and abs(n_raw - expected) / expected > 0.05:
+        if n_raw > expected:
+            raise InputError(
+                ErrorCode.TOO_LONG,
+                f"采样点数（{n_raw}）明显多于 sampleRate×duration（{expected:.0f}）。",
+                "请确认 duration 与采样率是否正确。",
+            )
+        raise InputError(
+            ErrorCode.TOO_SHORT,
+            f"采样点数（{n_raw}）明显少于 sampleRate×duration（{expected:.0f}）。",
+            "请确认 duration 与采样率是否正确。",
+        )
+
+    finite = np.isfinite(values)
+    n_finite = int(finite.sum())
+    if n_finite < 2:
+        raise InputError(ErrorCode.INVALID_FILE, "ppg 数据没有可用的数值。", "")
+    if (n_raw - n_finite) / n_raw > 0.10:
+        raise InputError(
+            ErrorCode.INVALID_FILE,
+            f"超过 10% 的采样点无法解析（{n_raw - n_finite}/{n_raw}）。",
+            "请检查 ppg 数组内容。",
+        )
+
+    samples = np.ascontiguousarray(values[finite], dtype=np.float64)
+    loaded = LoadedSignal(
+        samples=samples,
+        timestamps=None,
+        metadata={"fs": float(req.sampleRate)},
+        channel=channel,
+        filename="inline.json",
+        source_format="json",
+        n_rows_raw=n_raw,
+        n_rows_dropped=n_raw - n_finite,
+        warnings=[],
+    )
+    params = _parse_params(settings, fs=float(req.sampleRate))
+    return loaded, params
+
+
+def _select_ppg_array(req: EmotionAnalyzeRequest) -> tuple[list[float], str | None]:
+    """从请求体选出单通道数组：``ppg`` 优先，否则按 channel/默认规则选 ``ppgData``。"""
+    if req.ppg is not None:
+        return req.ppg, None
+    if not req.ppgData:
+        raise InputError(
+            ErrorCode.BAD_CHANNEL,
+            "请求体缺少 PPG 数据。",
+            '请提供 "ppg" 数组或 "ppgData" 对象。',
+        )
+    requested = (req.channel or "").strip().lower()
+    if requested:
+        if requested not in PPG_CHANNEL_KEYS:
+            raise InputError(
+                ErrorCode.BAD_CHANNEL,
+                f"不支持的通道: {requested}。",
+                f"可选: {', '.join(PPG_CHANNEL_KEYS)}。",
+            )
+        if requested in req.ppgData:
+            return req.ppgData[requested], requested
+        raise InputError(
+            ErrorCode.BAD_CHANNEL,
+            f"ppgData 中没有通道 {requested}。",
+            f"可用通道: {', '.join(sorted(req.ppgData))}。",
+        )
+    for key in PPG_CHANNEL_KEYS:
+        if key in req.ppgData:
+            return req.ppgData[key], key
+    raise InputError(
+        ErrorCode.BAD_CHANNEL,
+        "ppgData 中没有可用的通道。",
+        f"可用通道键: {', '.join(PPG_CHANNEL_KEYS)}。",
+    )
+
+
+def _validation_hint(exc: RequestValidationError) -> str:
+    try:
+        errors = exc.errors()
+        first = errors[0] if errors else {}
+        loc = ".".join(str(part) for part in first.get("loc", []) if part != "body")
+        message = str(first.get("msg", ""))
+        if loc:
+            return f"字段 {loc} 不合法：{message}"
+        return message or "请检查请求体字段。"
+    except Exception:  # noqa: BLE001
+        return "请检查请求体字段。"
 
 
 async def _save_upload(upload: UploadFile, dest: Path, max_bytes: int) -> int:
