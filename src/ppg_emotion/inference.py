@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -116,10 +117,15 @@ class EmotionAnalyzer:
         valid_mask = np.array([item["valid"] for item in window_meta], dtype=bool)
         valid_indices = np.flatnonzero(valid_mask)
         if valid_indices.size == 0:
+            reasons = Counter(
+                item["quality_reason"] or "未记录原因" for item in window_meta
+            )
             raise InputError(
                 ErrorCode.NO_VALID_WINDOWS,
                 "没有任何窗口通过质量检查，无法推理。",
-                "请确认信号为 PPG、采样率正确、且信号中有足够清晰的心跳。",
+                "请确认信号为 PPG、采样率正确、且信号中有足够清晰的心跳；"
+                "窗口级原因见 details.quality_reasons。",
+                details={"window_count": len(window_meta), "quality_reasons": dict(reasons)},
             )
 
         # 4) 缩放 -------------------------------------------------------- #

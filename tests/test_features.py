@@ -41,3 +41,15 @@ def test_zero_padding_of_non_finite_values():
     signal[20] = np.inf
     features = extract_window_features(signal, 100, FEATURE_ORDER_37)
     assert np.all(np.isfinite(features.values))
+
+
+def test_neurokit_failure_degrades_to_invalid_window():
+    """NeuroKit2 运行时异常（如平坦/常数信号触发 DFA 报错）应降级为 invalid 窗口，而非抛错中断整个任务。"""
+    signal = np.ones(6000)  # 常数信号：ppg_analyze 的 HRV/DFA 分析必然失败
+    features = extract_window_features(signal, 100, FEATURE_ORDER_37)
+    assert features.valid is False
+    assert features.quality_reason and "NeuroKit2" in features.quality_reason
+    assert features.values.shape == (37,)
+    assert np.all(np.isfinite(features.values))
+    assert features.bpm == 0.0
+    assert features.n_peaks == 0

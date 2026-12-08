@@ -59,10 +59,18 @@ def extract_window_features(
             peaks = np.asarray(info.get("PPG_Peaks", []), dtype=int)
             analysis = nk.ppg_analyze(signals, sampling_rate=fs)
         except Exception as exc:
-            raise FeatureExtractionError(
-                f"NeuroKit2 特征提取失败: {exc}",
-                "请确认输入是 PPG（而非 ECG/EDA）信号，且采样率正确。",
-            ) from exc
+            # NeuroKit2 对低质量波形（平坦/噪声/搏动过少）有多个脆弱点
+            # （模板匹配 NaN、DFA scale 越界等），单个窗口失败不应中断整个任务，
+            # 降级为 invalid 窗口，由上层质量门槛统一拦截。
+            return WindowFeatures(
+                values=np.zeros(len(order), dtype=np.float64),
+                raw={},
+                missing=[],
+                bpm=0.0,
+                n_peaks=0,
+                valid=False,
+                quality_reason=f"NeuroKit2 提取失败: {exc}",
+            )
 
     row: dict[str, float] = {}
     if analysis is not None and len(analysis) > 0:

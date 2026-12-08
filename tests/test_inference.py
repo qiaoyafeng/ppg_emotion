@@ -74,6 +74,25 @@ def test_analyze_too_short_raises(analyzer):
     assert excinfo.value.code == ErrorCode.TOO_SHORT
 
 
+def test_analyze_bad_window_skipped(analyzer):
+    """坏窗口（NeuroKit 提取失败）应被跳过，其余有效窗口仍可推理出结果。"""
+    bad = np.ones(60 * 100)  # 60s 常数坏窗口
+    good = synthetic_ppg(fs=100, duration_sec=30, heart_rate_bpm=72)
+    signal = np.concatenate([bad, good])  # 90s：窗口 0-60 坏、30-90 混合、60-90 好
+    result = analyzer.analyze(_loaded(signal), AnalyzeParams(fs=100))
+    assert result["quadrant"]["code"] in CODE_TO_INDEX
+    assert result["emotion"]["primary_zh"]
+
+
+def test_analyze_all_windows_invalid_reports_reasons(analyzer):
+    """全部窗口无效时报 NO_VALID_WINDOWS，并附带窗口级质量原因摘要。"""
+    signal = np.ones(60 * 100)
+    with pytest.raises(AppError) as excinfo:
+        analyzer.analyze(_loaded(signal), AnalyzeParams(fs=100))
+    assert excinfo.value.code == ErrorCode.NO_VALID_WINDOWS
+    assert "quality_reasons" in excinfo.value.details
+
+
 def test_analyze_cancel_event(analyzer):
     signal = synthetic_ppg(fs=100, duration_sec=90)
     event = threading.Event()
