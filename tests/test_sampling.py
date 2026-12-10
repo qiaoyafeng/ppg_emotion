@@ -79,6 +79,28 @@ def test_resample_identity():
     assert np.array_equal(out, signal)
 
 
+def test_resample_upsample_keeps_range_with_dc_offset():
+    """带大直流偏置的低采样率信号上采样后不应超出原始取值范围。
+
+    真实 ADC 数据（如 25 Hz 的原始红外读数）直流偏置可达数万，
+    resample_poly 默认零填充会在两端制造巨大阶跃，振铃幅值远超脉搏波，
+    导致下游 NeuroKit2 峰检失败。
+    """
+    rng = np.random.default_rng(0)
+    t = np.arange(1250) / 25.0
+    signal = (
+        94000.0
+        + 400.0 * np.sin(2 * np.pi * 1.0 * t)
+        + 1500.0 * np.sin(2 * np.pi * 0.02 * t)
+        + rng.normal(0.0, 5.0, t.size)
+    )
+    out, ratio = resample_to(signal, 25, 100)
+    assert ratio == "4/1"
+    span = float(np.ptp(signal))
+    assert float(out.min()) >= float(signal.min()) - 0.05 * span
+    assert float(out.max()) <= float(signal.max()) + 0.05 * span
+
+
 def test_infer_fs_rejects_non_monotonic(settings):
     ts = np.array([0.0, 0.1, 0.05, 0.3])
     assert infer_fs_from_timestamps(ts, settings) is None

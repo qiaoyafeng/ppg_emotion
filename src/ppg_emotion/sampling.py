@@ -213,7 +213,10 @@ def resample_to(
     up, down = fraction.numerator, fraction.denominator
     if up <= 0 or down <= 0:
         raise InputError(ErrorCode.BAD_FS, "无法换算重采样比例。", "")
-    out = resample_poly(np.asarray(samples, dtype=np.float64), up, down)
+    # padtype="line"：默认的零填充会把边界外填 0，对带大直流偏置的 ADC 信号
+    # （如 25 Hz 原始读数，均值数万）在两端制造巨大阶跃，FIR 振铃幅值远超脉搏波，
+    # 淹没下游峰检测；线性外推填充可消除该阶跃。
+    out = resample_poly(np.asarray(samples, dtype=np.float64), up, down, padtype="line")
     return np.ascontiguousarray(out, dtype=np.float64), f"{up}/{down}"
 
 
