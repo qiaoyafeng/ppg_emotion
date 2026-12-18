@@ -103,7 +103,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/emotion \
   "emotion": {
     "primary_zh": "紧张 / 焦虑 / 愤怒 / 恐惧",
     "primary_en": "tension / anxiety / anger / fear",
-    "keywords_zh": ["紧张", "焦虑", "愤怒", "恐惧", "惊慌"],
+    "keywords_zh": ["紧张", "焦虑", "愤怒", "恐惧", "挫败", "恐慌"],
     "description_zh": "交感神经激活明显、主观体验偏负性，常见于应激、紧张与敌意状态。"
   }
 }
