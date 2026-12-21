@@ -42,3 +42,15 @@ def test_min_window_larger_than_window_raises():
 def test_invalid_hop_raises():
     with pytest.raises(AppError):
         make_windows(10000, 100, 60, 0, 30)
+
+
+def test_default_windows_split_50s_into_multiple():
+    windows = make_windows(50 * 100, 100, 30, 15, 15)
+    assert [round(w.start_sec) for w in windows] == [0, 15, 30]
+    assert [round(w.duration_sec) for w in windows] == [30, 30, 20]
+
+
+def test_default_windows_split_45s_into_two_full_windows():
+    windows = make_windows(45 * 100, 100, 30, 15, 15)
+    assert [round(w.start_sec) for w in windows] == [0, 15]
+    assert [round(w.duration_sec) for w in windows] == [30, 30]

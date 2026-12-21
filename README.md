@@ -148,7 +148,7 @@ uv run python -m ppg_emotion --port 8000
 ## 4. 推理管线
 
 ```
-解析文件 → 采样率决策 → 重采样到 100 Hz → 60s 窗 / 30s 步长
+解析文件 → 采样率决策 → 重采样到 100 Hz → 30s 窗 / 15s 步长
         → NeuroKit2 37 维特征 → 特征缩放 → 三个零样本模型
         → 概率聚合 → 四象限映射情绪
 ```
@@ -193,9 +193,10 @@ uv run python -m ppg_emotion --port 8000
 
 - `minmax`（默认）：用本次记录所有**有效窗口**逐特征拟合 MinMax；
 - `none`：不缩放；
-- `fixed`：读取 `PPG_FIXED_SCALER_PATH` 指向的 JSON（`{"features": {"BPM": {"min":..,"max":..}}}`）。
+- `fixed`：使用逐特征 min/max 统计量（默认读取包内标定的 `fixed_scaler.json`，可用 `PPG_FIXED_SCALER_PATH` 指向的 JSON 覆盖，格式 `{"features": {"BPM": {"min":..,"max":..}}}`）。
 
-只有一个有效窗口时 `minmax` 会退化为 `none`。缩放模式与统计量仅在服务内部使用，不写入接口结果。
+只有一个有效窗口时 `minmax` 不再退化为 `none`，而是自动改用 `fixed` 的逐特征统计量缩放，
+避免原始物理量纲特征直接进入模型导致输出饱和。缩放模式与统计量仅在服务内部使用，不写入接口结果。
 
 ---
 
@@ -223,9 +224,9 @@ uv run python -m ppg_emotion --port 8000
 | `fs` | `auto` | 采样率（Hz）或 `auto` |
 | `target_fs` | `100` | 重采样目标频率 |
 | `resample` | `true` | 是否重采样 |
-| `window_sec` | `60` | 窗口长度 |
-| `hop_sec` | `30` | 窗口步长 |
-| `min_window_sec` | `30` | 末尾最短窗口 |
+| `window_sec` | `30` | 窗口长度 |
+| `hop_sec` | `15` | 窗口步长 |
+| `min_window_sec` | `15` | 末尾最短窗口 |
 | `scaler` | `minmax` | `minmax` / `none` / `fixed` |
 | `channel` | 自动 | 列名或列号 |
 
@@ -344,9 +345,9 @@ curl http://127.0.0.1:8000/api/v1/emotion/ppge_...
 | `PPG_FS_MIN` / `PPG_FS_MAX` | `25` / `2000` | 允许的采样率范围 |
 | `PPG_FS_CANDIDATES` | `25,50,64,100,125,128,200,250,256,500,1000` | 自动匹配候选 |
 | `PPG_FS_AMBIGUITY_MARGIN` | `0.05` | 歧义阈值 |
-| `PPG_WINDOW_SEC` / `PPG_HOP_SEC` / `PPG_MIN_WINDOW_SEC` | `60` / `30` / `30` | 分段 |
+| `PPG_WINDOW_SEC` / `PPG_HOP_SEC` / `PPG_MIN_WINDOW_SEC` | `30` / `15` / `15` | 分段 |
 | `PPG_DEFAULT_SCALER` | `minmax` | 特征缩放 |
-| `PPG_FIXED_SCALER_PATH` | — | `fixed` 模式的统计量 JSON |
+| `PPG_FIXED_SCALER_PATH` | 包内 `fixed_scaler.json` | 覆盖 `fixed` 模式的统计量 JSON |
 | `PPG_ALLOW_DEV_WEIGHTS` | `0` | 允许加载随机初始化的开发权重 |
 | `PPG_ALLOW_UNSAFE_LOAD` | `0` | 允许 `weights_only=False` 反序列化 |
 | `PPG_TASK_RETENTION_DAYS` / `PPG_MAX_JOBS` | `7` / `200` | 任务保留 |
@@ -371,7 +372,7 @@ uv run pytest -q
 - **四分类零样本属于合理重建**：未发现公开的四分类零样本推理脚本；本项目采用四象限提示词 +
   点积相似度机制，并同时给出 V/A 推导象限作为交叉校验。
 - **采样率自动识别是启发式**：单通道波形无法严格反推采样率，近邻采样率会歧义回退。
-- **特征缩放无法完全复原训练时的数据集级 MinMax**：默认用本次记录的窗口拟合，可通过 `fixed` 替换。
+- **特征缩放无法完全复原训练时的数据集级 MinMax**：默认用本次记录的窗口拟合（单窗口时回退到内置 `fixed` 标定），可通过 `fixed` 替换。
 - **心率/HRV 特征对运动伪影敏感**：质量差的窗口会被标记 invalid 并排除出聚合。
 - 未做多用户隔离、鉴权与限流；面向本地/内网演示，请勿直接暴露公网。
 
@@ -386,6 +387,7 @@ src/ppg_emotion/
 ├─ preprocess.py     分段
 ├─ features.py       NeuroKit2 37 维特征
 ├─ scaling.py        特征缩放
+├─ fixed_scaler.json 内置 fixed 缩放标定
 ├─ mapping.py        四象限 → 情绪
 ├─ jobs.py           任务存储 + 线程池
 ├─ schemas.py        Pydantic 响应模型

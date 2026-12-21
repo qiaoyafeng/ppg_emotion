@@ -93,9 +93,9 @@ class Settings:
     fs_ambiguity_margin: float = 0.05
 
     # 分段
-    window_sec: float = 60.0
-    hop_sec: float = 30.0
-    min_window_sec: float = 30.0
+    window_sec: float = 30.0
+    hop_sec: float = 15.0
+    min_window_sec: float = 15.0
 
     # 特征缩放
     default_scaler: str = "minmax"
@@ -159,9 +159,9 @@ class Settings:
                 "PPG_FS_CANDIDATES", (25, 50, 64, 100, 125, 128, 200, 250, 256, 500, 1000)
             ),
             fs_ambiguity_margin=_env_float("PPG_FS_AMBIGUITY_MARGIN", 0.05),
-            window_sec=_env_float("PPG_WINDOW_SEC", 60.0),
-            hop_sec=_env_float("PPG_HOP_SEC", 30.0),
-            min_window_sec=_env_float("PPG_MIN_WINDOW_SEC", 30.0),
+            window_sec=_env_float("PPG_WINDOW_SEC", 30.0),
+            hop_sec=_env_float("PPG_HOP_SEC", 15.0),
+            min_window_sec=_env_float("PPG_MIN_WINDOW_SEC", 15.0),
             default_scaler=_env_str("PPG_DEFAULT_SCALER", "minmax").lower(),
             fixed_scaler_path=Path(fixed).expanduser() if fixed else None,
             allow_dev_weights=_env_bool("PPG_ALLOW_DEV_WEIGHTS", False),

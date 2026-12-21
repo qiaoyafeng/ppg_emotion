@@ -68,10 +68,18 @@ def test_analyze_auto_fs(analyzer):
 
 
 def test_analyze_too_short_raises(analyzer):
-    signal = synthetic_ppg(fs=100, duration_sec=20)
+    signal = synthetic_ppg(fs=100, duration_sec=10)
     with pytest.raises(AppError) as excinfo:
         analyzer.analyze(_loaded(signal), AnalyzeParams(fs=100))
     assert excinfo.value.code == ErrorCode.TOO_SHORT
+
+
+def test_analyze_single_window_falls_back_to_fixed(analyzer):
+    """单个有效窗口（30s 数据）不再降级为 none，而是改用 fixed 缩放后正常推理。"""
+    signal = synthetic_ppg(fs=100, duration_sec=30)
+    result = analyzer.analyze(_loaded(signal), AnalyzeParams(fs=100))
+    assert result["quadrant"]["code"] in CODE_TO_INDEX
+    assert result["emotion"]["primary_zh"]
 
 
 def test_analyze_bad_window_skipped(analyzer):

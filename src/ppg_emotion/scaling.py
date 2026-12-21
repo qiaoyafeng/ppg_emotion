@@ -4,18 +4,22 @@
 但单次记录没有数据集级统计量，因此提供三种模式：
 
 ``none``    不缩放（原始物理量纲）
-``minmax``  用本次记录所有有效窗口逐特征拟合 MinMax（默认；仅 1 个窗口时退化为 none）
-``fixed``   读取 JSON 中给定的逐特征 min/max（适合离线标定后的部署）
+``minmax``  用本次记录所有有效窗口逐特征拟合 MinMax（默认；仅 1 个窗口时改用 ``fixed``）
+``fixed``   使用逐特征 min/max（内置 ``fixed_scaler.json`` 标定，可用 ``PPG_FIXED_SCALER_PATH`` 覆盖）
 """
 
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 from .errors import ErrorCode, InputError
+
+#: 随包分发的默认 fixed 统计量（单窗口场景与未显式提供统计量时使用）
+DEFAULT_FIXED_SCALER_PATH = Path(__file__).with_name("fixed_scaler.json")
 
 
 def load_fixed_stats(path: Path) -> dict[str, dict[str, float]]:
@@ -32,6 +36,12 @@ def load_fixed_stats(path: Path) -> dict[str, dict[str, float]]:
             except (TypeError, ValueError):
                 continue
     return result
+
+
+@lru_cache(maxsize=1)
+def default_fixed_stats() -> dict[str, dict[str, float]]:
+    """内置 fixed 统计量（包内 ``fixed_scaler.json``）。"""
+    return load_fixed_stats(DEFAULT_FIXED_SCALER_PATH)
 
 
 def scale_matrix(
@@ -58,8 +68,11 @@ def scale_matrix(
 
     if mode == "minmax":
         if matrix.shape[0] < 2:
-            info.update({"mode": "none", "degraded": True, "reason": "只有一个有效窗口，无法拟合 MinMax"})
-            return matrix.copy(), info
+            # 单个有效窗口无法拟合 MinMax；不能退回原始物理量纲（会把模型打饱和），
+            # 改用 fixed 统计量做逐特征归一化。
+            info["fallback_from"] = "minmax"
+            info["reason"] = "只有一个有效窗口，无法拟合 MinMax，改用 fixed 缩放"
+            return _scale_fixed(matrix, feature_names, fixed_stats, info)
         mins = np.min(matrix, axis=0)
         maxs = np.max(matrix, axis=0)
         span = maxs - mins
@@ -70,32 +83,40 @@ def scale_matrix(
         return np.clip(scaled, 0.0, 1.0), info
 
     if mode == "fixed":
-        if not fixed_stats:
-            info.update({"mode": "none", "degraded": True, "reason": "未提供 fixed scaler 统计量"})
-            return matrix.copy(), info
-        mins = np.zeros(matrix.shape[1], dtype=np.float64)
-        maxs = np.ones(matrix.shape[1], dtype=np.float64)
-        missing: list[str] = []
-        for idx, name in enumerate(feature_names):
-            item = fixed_stats.get(name)
-            if item is None:
-                missing.append(name)
-                continue
-            mins[idx] = item["min"]
-            maxs[idx] = item["max"]
-        span = maxs - mins
-        span[span == 0] = 1.0
-        scaled = (matrix - mins) / span
-        info["min"] = [float(v) for v in mins]
-        info["max"] = [float(v) for v in maxs]
-        if missing:
-            info["degraded"] = True
-            info["reason"] = f"{len(missing)} 个特征缺少 fixed 统计量，使用 [0,1] 兜底"
-            info["missing_features"] = missing
-        return np.clip(scaled, 0.0, 1.0), info
+        return _scale_fixed(matrix, feature_names, fixed_stats, info)
 
     raise InputError(
         ErrorCode.BAD_SCALER,
         f"未知的 scaler 模式: {mode}",
         "可选: none / minmax / fixed",
     )
+
+
+def _scale_fixed(
+    matrix: np.ndarray,
+    feature_names: list[str],
+    fixed_stats: dict[str, dict[str, float]] | None,
+    info: dict,
+) -> tuple[np.ndarray, dict]:
+    stats = fixed_stats if fixed_stats else default_fixed_stats()
+    info["mode"] = "fixed"
+    mins = np.zeros(matrix.shape[1], dtype=np.float64)
+    maxs = np.ones(matrix.shape[1], dtype=np.float64)
+    missing: list[str] = []
+    for idx, name in enumerate(feature_names):
+        item = stats.get(name)
+        if item is None:
+            missing.append(name)
+            continue
+        mins[idx] = item["min"]
+        maxs[idx] = item["max"]
+    span = maxs - mins
+    span[span == 0] = 1.0
+    scaled = (matrix - mins) / span
+    info["min"] = [float(v) for v in mins]
+    info["max"] = [float(v) for v in maxs]
+    if missing:
+        info["degraded"] = True
+        info["reason"] = f"{len(missing)} 个特征缺少 fixed 统计量，使用 [0,1] 兜底"
+        info["missing_features"] = missing
+    return np.clip(scaled, 0.0, 1.0), info

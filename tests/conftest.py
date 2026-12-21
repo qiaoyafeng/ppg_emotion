@@ -38,9 +38,9 @@ def settings(dev_assets, tmp_path):
         torch_threads=1,
         allow_dev_weights=True,
         max_upload_mb=5.0,
-        window_sec=60.0,
-        hop_sec=30.0,
-        min_window_sec=30.0,
+        window_sec=30.0,
+        hop_sec=15.0,
+        min_window_sec=15.0,
         fs_candidates=(25, 50, 64, 100, 125),
     )
 

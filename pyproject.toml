@@ -35,7 +35,7 @@ ppg-emotion = "ppg_emotion.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ppg_emotion = ["web/*", "web/**/*"]
+ppg_emotion = ["web/*", "web/**/*", "fixed_scaler.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

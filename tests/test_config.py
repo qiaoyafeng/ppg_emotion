@@ -40,3 +40,10 @@ def test_env_file_sets_host_port(tmp_path, monkeypatch):
         # load_dotenv 直接写入 os.environ，monkeypatch 不追踪，需手动清理
         os.environ.pop("PPG_PORT", None)
         os.environ.pop("PPG_HOST", None)
+
+
+def test_window_defaults(monkeypatch):
+    for name in ("PPG_WINDOW_SEC", "PPG_HOP_SEC", "PPG_MIN_WINDOW_SEC"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings.from_env()
+    assert (settings.window_sec, settings.hop_sec, settings.min_window_sec) == (30.0, 15.0, 15.0)

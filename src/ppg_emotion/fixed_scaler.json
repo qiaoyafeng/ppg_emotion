@@ -1,0 +1,157 @@
+{
+  "_meta": {
+    "source": "线上成功样本离线标定（25Hz/50s 与 125Hz/45s，30s/15s 窗口，p1-p99）",
+    "samples": 190,
+    "valid_windows": 476
+  },
+  "features": {
+    "IBI": {
+      "min": 572.6899,
+      "max": 1448.2961
+    },
+    "BPM": {
+      "min": 41.4284,
+      "max": 104.7689
+    },
+    "PPG_Rate_Mean": {
+      "min": 46.8927,
+      "max": 106.3695
+    },
+    "HRV_MedianNN": {
+      "min": 510.0,
+      "max": 1280.0
+    },
+    "HRV_Prc20NN": {
+      "min": 379.5,
+      "max": 892.5
+    },
+    "HRV_MinNN": {
+      "min": 310.0,
+      "max": 860.0
+    },
+    "HRV_HTI": {
+      "min": 2.3909,
+      "max": 23.0
+    },
+    "HRV_TINN": {
+      "min": 0.0,
+      "max": 796.875
+    },
+    "HRV_LF": {
+      "min": 0.0,
+      "max": 0.0
+    },
+    "HRV_VHF": {
+      "min": 0.0,
+      "max": 0.0702
+    },
+    "HRV_LFn": {
+      "min": 0.0,
+      "max": 0.0
+    },
+    "HRV_HFn": {
+      "min": 0.4353,
+      "max": 1.0
+    },
+    "HRV_LnHF": {
+      "min": -5.1711,
+      "max": -1.6305
+    },
+    "HRV_SD1SD2": {
+      "min": 0.3812,
+      "max": 1.5994
+    },
+    "HRV_CVI": {
+      "min": 3.2896,
+      "max": 7.1977
+    },
+    "HRV_PSS": {
+      "min": 0.6321,
+      "max": 1.0
+    },
+    "HRV_PAS": {
+      "min": 0.0,
+      "max": 0.8
+    },
+    "HRV_PI": {
+      "min": 35.2067,
+      "max": 64.3043
+    },
+    "HRV_C1d": {
+      "min": 0.1998,
+      "max": 0.7971
+    },
+    "HRV_C1a": {
+      "min": 0.2029,
+      "max": 0.8002
+    },
+    "HRV_DFA_alpha1": {
+      "min": 0.1014,
+      "max": 1.4102
+    },
+    "HRV_MFDFA_alpha1_Width": {
+      "min": 0.2111,
+      "max": 3.7896
+    },
+    "HRV_MFDFA_alpha1_Peak": {
+      "min": 0.3849,
+      "max": 2.1043
+    },
+    "HRV_MFDFA_alpha1_Mean": {
+      "min": 0.26,
+      "max": 2.3054
+    },
+    "HRV_MFDFA_alpha1_Max": {
+      "min": -1.6117,
+      "max": 1.16
+    },
+    "HRV_MFDFA_alpha1_Delta": {
+      "min": -2.278,
+      "max": 1.6504
+    },
+    "HRV_MFDFA_alpha1_Asymmetry": {
+      "min": -0.9981,
+      "max": -0.017
+    },
+    "HRV_ApEn": {
+      "min": 0.0152,
+      "max": 0.6318
+    },
+    "HRV_ShanEn": {
+      "min": 2.099,
+      "max": 5.1007
+    },
+    "HRV_FuzzyEn": {
+      "min": 0.3657,
+      "max": 1.8902
+    },
+    "HRV_MSEn": {
+      "min": 0.0,
+      "max": 1.0692
+    },
+    "HRV_CMSEn": {
+      "min": 0.0,
+      "max": 1.0073
+    },
+    "HRV_RCMSEn": {
+      "min": 0.0,
+      "max": 1.1592
+    },
+    "HRV_CD": {
+      "min": 0.3896,
+      "max": 2.5038
+    },
+    "HRV_HFD": {
+      "min": 0.0,
+      "max": 2.1062
+    },
+    "HRV_KFD": {
+      "min": 1.3717,
+      "max": 6.1481
+    },
+    "HRV_LZC": {
+      "min": 0.6393,
+      "max": 1.585
+    }
+  }
+}
