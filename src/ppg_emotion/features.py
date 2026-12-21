@@ -16,12 +16,20 @@ import numpy as np
 from .constants import DERIVED_FEATURES, FEATURE_ORDER_37
 from .errors import FeatureExtractionError
 
-#: 单窗口有效性阈值
+#: 单窗口有效性阈值：峰数下限按窗口时长折算（每 60 秒至少 20 个峰，
+#: 30s 窗为 10、20s 窗为 7、15s 窗为 5），避免短窗口被固定阈值误杀；
+#: 心率下限 25 BPM 与 30s 窗口下 NeuroKit2 DFA 所需的最少峰数（约 13 个）相匹配。
+MIN_PEAKS_PER_MINUTE = 20.0
 MIN_PEAKS = 20
-BPM_MIN = 30.0
+BPM_MIN = 25.0
 BPM_MAX = 220.0
 #: 允许缺失的特征名数量上限（超过则视为 NeuroKit2 版本不兼容）
 MAX_MISSING = 3
+
+
+def required_peaks_for_duration(duration_sec: float) -> int:
+    """按窗口时长折算最少峰数：每分钟 ``MIN_PEAKS_PER_MINUTE`` 个，向上取整，至少 1 个。"""
+    return max(1, int(math.ceil(MIN_PEAKS_PER_MINUTE * float(duration_sec) / 60.0)))
 
 
 @dataclass
@@ -101,9 +109,11 @@ def extract_window_features(
 
     valid = True
     reason: str | None = None
-    if peaks.size < MIN_PEAKS:
+    duration_sec = x.size / float(fs)
+    required_peaks = required_peaks_for_duration(duration_sec)
+    if peaks.size < required_peaks:
         valid = False
-        reason = f"PPG 峰过少（{peaks.size} < {MIN_PEAKS}）"
+        reason = f"PPG 峰过少（{peaks.size} < {required_peaks}，窗口 {duration_sec:.0f}s）"
     elif not (BPM_MIN <= bpm <= BPM_MAX):
         valid = False
         reason = f"心率超出合理范围（{bpm:.1f} BPM）"
